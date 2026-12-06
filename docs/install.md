@@ -126,6 +126,24 @@ The setup page then accepts that code (upper or lower case, dashes ignored). It 
 once: after setup the page asks for your password. If the provider did not deliver the user
 data, the console code still works.
 
+## Preselecting the pool
+
+The same user data can name the pool the setup form opens with, so a pool's own install guide
+lands on that pool. Add a second file holding a pool key from `data/pools.nix` (`omegapool`,
+`paperclip`, `lazarus`, `convoy`, `maveth`) or `solo`:
+
+    #cloud-config
+    write_files:
+      - path: /etc/node-setup-code
+        permissions: '0644'
+        content: MY-OWN-CODE-2026
+      - path: /etc/node-default-pool
+        permissions: '0644'
+        content: lazarus
+
+It only changes which entry is selected when the form opens; you still choose in the form, and
+an unknown name leaves the image's default.
+
 ## After the first boot
 
 The same checks on every provider. Power-on to usable on a 2 vCPU / 4 GB machine, measured

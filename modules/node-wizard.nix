@@ -173,6 +173,8 @@ in
           "-console-devices ${lib.concatStringsSep "," cfg.consoleDevices}"
           # a setup code the owner chose before first boot (cloud-init write_files), see docs/install.md
           "-setup-code-preset /etc/node-setup-code"
+          # the pool the owner wants preselected in the form (cloud-init write_files), see docs/install.md
+          "-pool-preset /etc/node-default-pool"
           "-fast-start-progress ${bitcoind.dataDir}/fast-start/progress.json"
           "-knots-builds /etc/datum-node-image/knots-builds.json"
           "-knots-selector ${node.knotsBuildSelector or "${settingsDir}/knots-build"}"
