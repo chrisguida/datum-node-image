@@ -55,6 +55,7 @@ type config struct {
 	SetupCodeFile   string
 	SetupCodePreset string
 	DashboardListen string
+	StratumAllowFile string
 	SampleInterval  time.Duration
 	FastStartFile   string
 	// the Update page
@@ -176,6 +177,7 @@ func main() {
 	flag.StringVar(&consoles, "console-devices", "/dev/tty1,/dev/ttyS0", "where to print the setup code")
 	flag.StringVar(&cfg.SetupCodeFile, "setup-code-file", "", "where the setup code is kept; default <state-dir>/setup-code")
 	flag.StringVar(&cfg.SetupCodePreset, "setup-code-preset", "", "file with a setup code chosen by the owner before first boot (cloud-init write_files); read until setup is done")
+	flag.StringVar(&cfg.StratumAllowFile, "stratum-allow", "", "file the stratum allowlist is saved to (addresses and networks, one per line; empty = anyone); a root helper applies it to the firewall. Empty hides the setting")
 	flag.StringVar(&cfg.DashboardListen, "dashboard-listen", ":7443", "HTTPS listen address for the proxied gateway dashboard; empty disables")
 	flag.DurationVar(&cfg.SampleInterval, "sample-interval", 60*time.Second, "how often the gateway hashrate is sampled for the chart")
 	flag.StringVar(&cfg.FastStartFile, "fast-start-progress", "/var/lib/bitcoind-blake2b/fast-start/progress.json", "progress file of the assumeutxo fast start; empty disables")
@@ -832,6 +834,10 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 		pd.Form["custom_port"] = strconv.Itoa(g.Port)
 		pd.Form["custom_pubkey"] = g.Pubkey
 	}
+	pd.Form["stratum_allow"] = a.readAllowList()
+	if a.cfg.StratumAllowFile != "" {
+		pd.Form["stratum_allow_on"] = "1"
+	}
 	if r.Method != http.MethodPost {
 		a.render(w, "settings", pd)
 		return
@@ -863,6 +869,35 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 		a.mu.Unlock()
 		_ = a.saveState()
 		pd.Notice = pd.T("saved")
+	case "stratum_allow":
+		if a.cfg.StratumAllowFile == "" {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		text := r.FormValue("stratum_allow")
+		if len(text) > 8192 {
+			text = text[:8192]
+		}
+		entries, bad := parseAllowList(text)
+		if bad != "" {
+			pd.Form["stratum_allow"] = text
+			pd.Error = pd.T("err_allow") + " " + bad
+			a.render(w, "settings", pd)
+			return
+		}
+		if err := a.writeAllowList(entries); err != nil {
+			log.Printf("stratum allowlist: %v", err)
+			pd.Form["stratum_allow"] = text
+			pd.Error = pd.T("err_write")
+			a.render(w, "settings", pd)
+			return
+		}
+		pd.Form["stratum_allow"] = strings.Join(entries, "\n")
+		if len(entries) == 0 {
+			pd.Notice = pd.T("saved_allow_open")
+		} else {
+			pd.Notice = pd.T("saved_allow")
+		}
 	case "password":
 		a.mu.Lock()
 		ok := a.state.Password.verify(r.FormValue("current_password"))

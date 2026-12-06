@@ -98,6 +98,8 @@ in
 
     # the gateway reads the file the wizard writes
     services.datum-gateway.runtimeSettingsFile = "${settingsDir}/gateway-settings.json";
+    # and the firewall helper reads the stratum allowlist the wizard writes
+    services.datum-gateway.stratumAllowFile = lib.mkDefault "${settingsDir}/stratum-allow";
 
     users.users.node-wizard = {
       isSystemUser = true;
@@ -173,6 +175,7 @@ in
           "-console-devices ${lib.concatStringsSep "," cfg.consoleDevices}"
           # a setup code the owner chose before first boot (cloud-init write_files), see docs/install.md
           "-setup-code-preset /etc/node-setup-code"
+          "-stratum-allow ${lib.escapeShellArg (toString config.services.datum-gateway.stratumAllowFile)}"
           "-fast-start-progress ${bitcoind.dataDir}/fast-start/progress.json"
           "-knots-builds /etc/datum-node-image/knots-builds.json"
           "-knots-selector ${node.knotsBuildSelector or "${settingsDir}/knots-build"}"
