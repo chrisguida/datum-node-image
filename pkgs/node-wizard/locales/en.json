@@ -152,5 +152,11 @@
   "update_available": "A newer release is available: %s.",
   "update_open": "Open the Update page",
   "reboot_required": "This system was updated to a new kernel, which starts running after a reboot. Restart the machine from your provider's panel, or run \"reboot\" over SSH; the node and the gateway are down for a minute or two.",
-  "image_version": "Release"
+  "image_version": "Release",
+  "allow_title": "Who may connect miners",
+  "allow_help": "By default any address on the internet can connect to the stratum port. Work sent there is paid to your payout address, so this costs you nothing, but you can limit the port to your own miners. Leave the box empty to allow everyone. This does not affect this page or SSH.",
+  "allow_label": "Allowed addresses or networks, one per line (IPv4 or IPv6, for example 203.0.113.7 or 198.51.100.0/24)",
+  "saved_allow": "Saved. Only the listed addresses can connect miners now; miners already connected stay connected.",
+  "saved_allow_open": "Saved. Any address can connect miners.",
+  "err_allow": "Not an IP address or network:"
 }
