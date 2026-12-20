@@ -57,6 +57,13 @@ stdenv.mkDerivation {
   # the fetched source has no .git directory.
   env.BITCOIN_GENBUILD_NO_GIT = "1";
 
+  # Without git the script reports "UNKNOWN_GIT_HASH", which is what the pool then sees
+  # in the gateway's version string. Give it the pinned commit, as a git checkout would.
+  postPatch = ''
+    substituteInPlace cmake/script/GenerateBuildInfo.cmake \
+      --replace-fail 'set(HEAD_COMMIT UNKNOWN_GIT_HASH)' 'set(HEAD_COMMIT ${v.rev})'
+  '';
+
   cmakeBuildType = "Release";
 
   meta = {
