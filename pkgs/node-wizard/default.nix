@@ -20,6 +20,8 @@ buildGoModule {
       ./hashrate.go
       ./dashboard.go
       ./update.go
+      ./plugins.go
+      ./plugins_test.go
       ./update_test.go
       ./locales
       ./templates

@@ -1,0 +1,61 @@
+{{define "plugins"}}{{template "head" .}}
+{{template "nav" .}}
+<main>
+{{$p := .Plugins}}
+<div class="card">
+<h1>{{.T "plugins_heading"}}</h1>
+{{if .Error}}<div class="err">{{.Error}}</div>{{end}}
+{{if .Notice}}<div class="ok">{{.Notice}}</div>{{end}}
+{{if $p.Error}}<div class="err">{{$p.Error}}</div>{{end}}
+<p class="note">{{.T "plugins_intro"}}</p>
+{{if not $p.CanApply}}<div class="err">{{.T "plugins_cannot_apply"}}</div>{{end}}
+{{if and $p.Pending (not $p.UpdaterActive)}}<div class="ok" style="background:#fff4e0;color:#8a5a00">{{.T "plugins_pending"}}</div>{{end}}
+{{range $p.Unknown}}<div class="ok" style="background:#fff4e0;color:#8a5a00">{{printf ($.T "plugins_dropped") .}}</div>{{end}}
+<div class="row"><span class="k">{{.T "plugins_rebuild_status"}}</span><span class="v"><span id="upd-state" class="{{if eq $p.Status.State "failed"}}bad{{else if eq $p.Status.State "ok"}}good{{else if eq $p.Status.State "running"}}warn{{end}}">{{$p.StateLabel}}</span></span></div>
+<p class="note" id="upd-msg">{{$p.Status.Message}}</p>
+</div>
+
+{{if not $p.Plugins}}<div class="card"><p class="note">{{.T "plugins_none"}}</p></div>{{else}}
+<form method="post" action="/plugins" onsubmit="return confirm({{.T "plugins_apply_confirm"}})">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="action" value="apply">
+{{range $p.Plugins}}
+<div class="card">
+<label style="display:flex;gap:12px;align-items:flex-start;margin:0;font-weight:400;cursor:pointer">
+<input type="checkbox" name="plugin" value="{{.Name}}" {{if .Chosen}}checked{{end}} {{if $p.UpdaterActive}}disabled{{end}} style="width:auto;margin-top:4px">
+<span style="flex:1">
+<span style="display:flex;justify-content:space-between;gap:12px"><strong>{{.Title}}</strong>
+<span class="{{if and .Running .Chosen}}good{{else if or .Running .Chosen}}warn{{else}}k{{end}}">{{if and .Running .Chosen}}{{$.T "plugins_on"}}{{else if .Chosen}}{{$.T "plugins_switching_on"}}{{else if .Running}}{{$.T "plugins_switching_off"}}{{else}}{{$.T "plugins_off"}}{{end}}</span></span>
+{{if .Description}}<small>{{.Description}}</small>{{end}}
+{{if .MemoryMB}}<small>{{printf ($.T "plugins_memory") .MemoryMB}}</small>{{end}}
+</span>
+</label>
+<p class="note" style="margin:8px 0 0 30px">{{if .PageURL}}<a href="{{.PageURL}}" target="_blank" rel="noopener">{{$.T "plugins_open"}}</a>{{end}}{{if and .PageURL .Homepage}} · {{end}}{{if .Homepage}}<a href="{{.Homepage}}" target="_blank" rel="noopener">{{$.T "plugins_more"}}</a>{{end}}</p>
+</div>
+{{end}}
+<button type="submit" {{if or $p.UpdaterActive (not $p.CanApply)}}disabled style="background:#c9ced6;cursor:not-allowed"{{end}}>{{.T "plugins_apply"}}</button>
+</form>
+{{end}}
+</main>
+<script>
+(function(){
+  var st=document.getElementById('upd-state'),msg=document.getElementById('upd-msg');
+  var labels={idle:{{.T "state_idle"}},running:{{.T "state_running"}},ok:{{.T "state_ok"}},failed:{{.T "state_failed"}}};
+  var cls={failed:'bad',ok:'good',running:'warn',idle:''};
+  var wasActive={{$p.UpdaterActive}};
+  function poll(){
+    fetch('/api/update-status',{credentials:'same-origin',cache:'no-store'}).then(function(r){
+      if(!r.ok||r.redirected){throw new Error('session');}
+      return r.json();
+    }).then(function(d){
+      var s=d.status||{};var state=d.active?'running':(s.state||'idle');
+      st.textContent=labels[state]||state;st.className=cls[state]||'';
+      msg.textContent=s.message||'';
+      if(wasActive&&!d.active){location.replace('/plugins');}
+      wasActive=d.active;
+    }).catch(function(){msg.textContent={{.T "session_lost"}};});
+  }
+  setInterval(poll,5000);
+})();
+</script>
+{{template "foot" .}}{{end}}

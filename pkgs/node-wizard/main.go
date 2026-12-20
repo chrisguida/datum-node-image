@@ -67,6 +67,9 @@ type config struct {
 	UpdaterStatusFile string
 	UpdaterLogFile    string
 	ReleasesURL       string
+	// the Plugins page
+	PluginsCatalogFile string
+	PluginsFile        string
 }
 
 type gatewayChoice struct {
@@ -135,6 +138,7 @@ type pageData struct {
 	RebootRequired bool
 	HashrateSVG   template.HTML
 	Update        *updateView
+	Plugins       *pluginsView
 }
 
 func (p pageData) T(k string) string { return tr(p.Lang, k) }
@@ -188,6 +192,8 @@ func main() {
 	flag.StringVar(&cfg.UpdaterStatusFile, "updater-status", "/var/lib/node-updater/status", "updater status JSON")
 	flag.StringVar(&cfg.UpdaterLogFile, "updater-log", "/var/lib/node-updater/last.log", "updater log")
 	flag.StringVar(&cfg.ReleasesURL, "releases-url", "https://api.github.com/repos/chrisguida/datum-node-image/releases", "GitHub releases API; empty disables the list")
+	flag.StringVar(&cfg.PluginsCatalogFile, "plugins-catalog", "/etc/datum-node-image/plugins.json", "plugins this release offers, and those built in")
+	flag.StringVar(&cfg.PluginsFile, "plugins-file", "/var/lib/datum-wizard/plugins", "file the updater reads the chosen plugins from")
 	flag.Parse()
 	if consoles != "" {
 		cfg.ConsoleDevices = strings.Split(consoles, ",")
@@ -248,6 +254,8 @@ func main() {
 	mux.HandleFunc("/update", app.requireAuth(app.handleUpdate))
 	mux.HandleFunc("/api/update-status", app.requireAuth(app.handleAPIUpdateStatus))
 	mux.HandleFunc("/qr.png", app.requireAuth(app.handleQR))
+	mux.HandleFunc("/plugins", app.requireAuth(app.handlePlugins))
+	mux.HandleFunc("/api/session", app.handleAPISession)
 
 	if cfg.HTTPListen != "" {
 		go func() {
