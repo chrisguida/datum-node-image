@@ -91,3 +91,29 @@ func TestAdoptPresetCode(t *testing.T) {
 		t.Error("preset taken after setup")
 	}
 }
+
+func TestPresetPool(t *testing.T) {
+	dir := t.TempDir()
+	preset := filepath.Join(dir, "pool")
+	a := &App{cfg: config{DefaultPool: "omegapool", PoolPreset: preset}}
+	a.pools = []poolEntry{{Key: "omegapool"}, {Key: "lazarus"}}
+	if got := a.presetPool(); got != "omegapool" {
+		t.Errorf("no preset file: %q", got)
+	}
+	_ = os.WriteFile(preset, []byte(" Lazarus\n"), 0o644)
+	if got := a.presetPool(); got != "lazarus" {
+		t.Errorf("preset not taken: %q", got)
+	}
+	_ = os.WriteFile(preset, []byte("solo\n"), 0o644)
+	if got := a.presetPool(); got != "solo" {
+		t.Errorf("solo not taken: %q", got)
+	}
+	_ = os.WriteFile(preset, []byte("nosuchpool\n"), 0o644)
+	if got := a.presetPool(); got != "omegapool" {
+		t.Errorf("an unknown pool was taken: %q", got)
+	}
+	a.cfg.PoolPreset = ""
+	if got := a.presetPool(); got != "omegapool" {
+		t.Errorf("no preset configured: %q", got)
+	}
+}

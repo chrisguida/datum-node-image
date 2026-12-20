@@ -54,6 +54,7 @@ type config struct {
 	ConsoleDevices  []string
 	SetupCodeFile   string
 	SetupCodePreset string
+	PoolPreset      string
 	DashboardListen string
 	SampleInterval  time.Duration
 	FastStartFile   string
@@ -176,6 +177,7 @@ func main() {
 	flag.StringVar(&consoles, "console-devices", "/dev/tty1,/dev/ttyS0", "where to print the setup code")
 	flag.StringVar(&cfg.SetupCodeFile, "setup-code-file", "", "where the setup code is kept; default <state-dir>/setup-code")
 	flag.StringVar(&cfg.SetupCodePreset, "setup-code-preset", "", "file with a setup code chosen by the owner before first boot (cloud-init write_files); read until setup is done")
+	flag.StringVar(&cfg.PoolPreset, "pool-preset", "", "file naming the pool to preselect in the setup form (a key of the pools file, or solo), put there by the owner before first boot (cloud-init write_files)")
 	flag.StringVar(&cfg.DashboardListen, "dashboard-listen", ":7443", "HTTPS listen address for the proxied gateway dashboard; empty disables")
 	flag.DurationVar(&cfg.SampleInterval, "sample-interval", 60*time.Second, "how often the gateway hashrate is sampled for the chart")
 	flag.StringVar(&cfg.FastStartFile, "fast-start-progress", "/var/lib/bitcoind-blake2b/fast-start/progress.json", "progress file of the assumeutxo fast start; empty disables")
@@ -375,6 +377,29 @@ func (a *App) adoptPresetCode() {
 		}
 		log.Printf("setup code taken from %s", a.cfg.SetupCodePreset)
 	}
+}
+
+// presetPool is the pool the setup form opens with: the one named in the preset file when the
+// owner put one on the machine (cloud-init user-data) and it names a pinned pool or "solo",
+// otherwise the image's default. It only preselects; the owner still chooses in the form.
+func (a *App) presetPool() string {
+	if a.cfg.PoolPreset == "" {
+		return a.cfg.DefaultPool
+	}
+	b, err := os.ReadFile(a.cfg.PoolPreset)
+	if err != nil || len(b) > 256 {
+		return a.cfg.DefaultPool
+	}
+	key := strings.ToLower(strings.TrimSpace(string(b)))
+	if key == "solo" {
+		return key
+	}
+	for _, p := range a.pools {
+		if p.Key == key {
+			return key
+		}
+	}
+	return a.cfg.DefaultPool
 }
 
 func (a *App) currentSetupCode() string {
@@ -662,7 +687,7 @@ func (a *App) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pd := a.page(w, r)
-	pd.Form["pool"] = a.cfg.DefaultPool
+	pd.Form["pool"] = a.presetPool()
 	if r.Method != http.MethodPost {
 		a.render(w, "setup", pd)
 		return
