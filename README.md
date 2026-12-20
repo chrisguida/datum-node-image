@@ -100,7 +100,10 @@ only in how the disk is laid out.
    the others get a link to their page), and the stratum URL to point miners at
    (`stratum+tcp://<ip>:23334`) with a QR code.
 
-Everything can be changed later under Settings. The gateway's own dashboard
+Everything can be changed later under Settings. The stratum port is open to every address by
+default; **Who may connect miners** there limits it to the addresses or networks you list
+(the list is kept in `/var/lib/datum-wizard/stratum-allow`, one per line, and applied to the
+firewall when it changes). The gateway's own dashboard
 (per-miner tables, current job, its config page) is proxied at
 `https://<ip>:7443/` for signed-in browsers; its protected pages ask for user
 `admin` and the password shown under Settings > Advanced.

@@ -15,6 +15,39 @@ let
   cfg = config.services.datum-gateway;
   jsonFormat = pkgs.formats.json { };
   baseConfig = jsonFormat.generate "datum-gateway-base.json" cfg.settings;
+  stratumPort = cfg.settings.stratum.listen_port or 23334;
+  allowlist = cfg.openFirewall && cfg.stratumAllowFile != null;
+  # Runs as root, from the firewall's start script and when the file changes. The file is
+  # written by an unprivileged service, so every line is checked again here: only characters
+  # of an address or a network, and iptables itself refuses anything that is not one.
+  stratumAllow = pkgs.writeShellScript "stratum-allow" ''
+    set -u
+    export PATH=${lib.makeBinPath [ pkgs.iptables pkgs.coreutils ]}
+    file=${lib.escapeShellArg (toString cfg.stratumAllowFile)}
+    v4() { iptables -w "$@"; }
+    v6() { ip6tables -w "$@" 2>/dev/null || true; }
+    v4 -N stratum-allow 2>/dev/null || true
+    v6 -N stratum-allow
+    v4 -F stratum-allow
+    v6 -F stratum-allow
+    listed=0
+    if [ -r "$file" ]; then
+      while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+          "" | *[!0-9a-fA-F:./]*) continue ;;
+        esac
+        listed=1
+        case "$line" in
+          *:*) v6 -A stratum-allow -s "$line" -j nixos-fw-accept ;;
+          *) v4 -A stratum-allow -s "$line" -j nixos-fw-accept || echo "stratum-allow: skipped $line" >&2 ;;
+        esac
+      done < "$file"
+    fi
+    if [ "$listed" = 0 ]; then
+      v4 -A stratum-allow -j nixos-fw-accept
+      v6 -A stratum-allow -j nixos-fw-accept
+    fi
+  '';
   bitcoind = config.services.bitcoind.${cfg.bitcoindInstance} or { };
   bitcoindUnit = "bitcoind-${cfg.bitcoindInstance}.service";
   stateDir = "/var/lib/datum-gateway";
@@ -91,6 +124,17 @@ in
       default = true;
       description = "Open the stratum port to miners.";
     };
+
+    stratumAllowFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        File listing who may connect to the stratum port: IPv4 or IPv6 addresses or CIDR
+        networks, one per line. Missing or empty means everyone, as without this option.
+        A change is applied to the firewall at once (the setup page writes this file).
+        Connections already open are not cut. Only used with `openFirewall`.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -110,9 +154,36 @@ in
     };
     users.groups.datum-gateway = { };
 
-    networking.firewall.allowedTCPPorts = lib.mkIf cfg.openFirewall [
-      (cfg.settings.stratum.listen_port or 23334)
+    networking.firewall.allowedTCPPorts = lib.mkIf (cfg.openFirewall && cfg.stratumAllowFile == null) [
+      stratumPort
     ];
+
+    # With an allowlist file the stratum port goes through its own chain, which the helper
+    # fills from the file: every listed source is accepted, or everyone when the list is empty.
+    # What the chain does not accept falls through to the firewall's final refuse rule.
+    networking.firewall.extraCommands = lib.mkIf allowlist ''
+      ${stratumAllow}
+      ip46tables -A nixos-fw -p tcp --dport ${toString stratumPort} -j stratum-allow
+    '';
+    networking.firewall.extraStopCommands = lib.mkIf allowlist ''
+      ip46tables -F stratum-allow 2>/dev/null || true
+      ip46tables -X stratum-allow 2>/dev/null || true
+    '';
+    systemd.paths.datum-gateway-stratum-allow = lib.mkIf allowlist {
+      wantedBy = [ "multi-user.target" ];
+      pathConfig = {
+        PathChanged = cfg.stratumAllowFile;
+        Unit = "datum-gateway-stratum-allow.service";
+      };
+    };
+    systemd.services.datum-gateway-stratum-allow = lib.mkIf allowlist {
+      description = "Apply the stratum allowlist to the firewall";
+      after = [ "firewall.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = stratumAllow;
+      };
+    };
 
     systemd.services.datum-gateway = {
       description = "DATUM gateway";

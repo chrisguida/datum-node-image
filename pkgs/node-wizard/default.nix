@@ -14,6 +14,8 @@ buildGoModule {
       ./main.go
       ./auth.go
       ./address.go
+      ./allow.go
+      ./allow_test.go
       ./i18n.go
       ./node.go
       ./poolstats.go

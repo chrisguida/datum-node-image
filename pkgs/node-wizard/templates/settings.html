@@ -13,7 +13,19 @@
 </form>
 </div>
 
-<div class="card">
+{{if index .Form "stratum_allow_on"}}<div class="card">
+<h2>{{.T "allow_title"}}</h2>
+<p class="note">{{.T "allow_help"}}</p>
+<form method="post" action="/settings" autocomplete="off">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="action" value="stratum_allow">
+<label for="stratum_allow">{{.T "allow_label"}}</label>
+<textarea id="stratum_allow" name="stratum_allow" rows="5" spellcheck="false" placeholder="203.0.113.7&#10;198.51.100.0/24">{{index .Form "stratum_allow"}}</textarea>
+<button type="submit">{{.T "save"}}</button>
+</form>
+</div>
+
+{{end}}<div class="card">
 <h2>{{.T "change_password"}}</h2>
 <form method="post" action="/settings">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
