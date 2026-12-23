@@ -7,6 +7,11 @@
 # tag, switches to it, and rolls back to the previous generation if the node is not up
 # again within a short while. Progress goes to a JSON status file and a log the setup
 # page shows.
+#
+# Plugins: the names in `pluginsFile` (one per line, written by the setup page's Plugins page)
+# are built into the system with the tag's own lib.withPlugins, so only plugins that the
+# verified tag's data/plugins.nix lists, at the commit and hash it pins, can be switched on.
+# Switching plugins on or off is an update to the tag the box already runs.
 {
   config,
   lib,
@@ -33,6 +38,7 @@ let
     LOG=$STATE/last.log
     STATUS=$STATE/status
     REQUEST=''${NODE_UPDATER_REQUEST:-${lib.escapeShellArg cfg.requestFile}}
+    PLUGINS_FILE=''${NODE_UPDATER_PLUGINS:-${lib.escapeShellArg cfg.pluginsFile}}
     URL=''${NODE_UPDATER_REPO:-${lib.escapeShellArg cfg.repoUrl}}
     UNIT=${lib.escapeShellArg cfg.bitcoindUnit}
     PROFILE=/nix/var/nix/profiles/system
@@ -118,11 +124,40 @@ let
       exit 0
     fi
 
+    # ---- the plugins the owner switched on --------------------------------------------------
+    enabled=""
+    names=""
+    if [ -s "$PLUGINS_FILE" ]; then
+      while IFS= read -r name || [ -n "$name" ]; do
+        name=''${name//[[:space:]]/}
+        [ -n "$name" ] || continue
+        if ! printf '%s' "$name" | grep -Eqx '[a-z0-9][a-z0-9-]{0,31}'; then
+          fail "bad plugin name '$name' in $PLUGINS_FILE"
+        fi
+        case " $names " in *" $name "*) continue ;; esac
+        names="''${names:+$names }$name"
+        enabled="$enabled \"$name\""
+      done < "$PLUGINS_FILE"
+    fi
+    what="$tag"
+    [ -z "$names" ] || what="$tag with plugins: $names"
+
     # ---- build -------------------------------------------------------------------------------
-    status running "building $tag (the node keeps running; this can take a while)"
-    log "nix build git+file://$REPO?shallow=1#${flakeAttr}"
-    toplevel=$(nix build --max-jobs 1 --no-link --print-out-paths \
-      "git+file://$REPO?shallow=1#${flakeAttr}") || fail "build of $tag failed"
+    status running "building $what (the node keeps running; this can take a while)"
+    if [ -z "$names" ]; then
+      log "nix build git+file://$REPO?shallow=1#${flakeAttr}"
+      toplevel=$(nix build --max-jobs 1 --no-link --print-out-paths \
+        "git+file://$REPO?shallow=1#${flakeAttr}") || fail "build of $tag failed"
+    else
+      expr="(builtins.getFlake \"git+file://$REPO?shallow=1&rev=$commit\").lib.withPlugins { variant = \"${image.variant}\"; enabled = [$enabled ]; }"
+      log "plugins: $names"
+      log "nix build --impure --expr '$expr'"
+      if ! nix eval --impure --json --expr "(builtins.getFlake \"git+file://$REPO?shallow=1&rev=$commit\") ? lib.withPlugins" 2>>"$LOG" | grep -qx true; then
+        fail "$tag cannot carry plugins (it is older than the Plugins page); switch the plugins off, or update to a newer release"
+      fi
+      toplevel=$(nix build --max-jobs 1 --no-link --print-out-paths --impure --expr "$expr") \
+        || fail "build of $what failed"
+    fi
     log "built $toplevel"
     if [ ! -x "$toplevel/bin/switch-to-configuration" ]; then
       fail "$toplevel is not a NixOS system"
@@ -134,12 +169,12 @@ let
     previous=$(readlink -f /run/current-system)
     if [ "$toplevel" = "$previous" ]; then
       log "already running $toplevel"
-      status ok "already up to date: $tag is what runs now"
+      status ok "already up to date: $what is what runs now"
       exit 0
     fi
 
     # ---- switch ------------------------------------------------------------------------------
-    status running "switching to $tag"
+    status running "switching to $what"
     nix-env -p "$PROFILE" --set "$toplevel" || fail "could not set the system profile"
     # switch-to-configuration returns non-zero when some unit failed to (re)start; the health
     # check below decides whether that matters
@@ -171,7 +206,7 @@ let
       fi
     done
     log "ok: $UNIT is active, running $(readlink -f /run/current-system)"
-    status ok "updated to $tag"
+    status ok "updated to $what"
   '';
 in
 {
@@ -199,6 +234,12 @@ in
       type = lib.types.str;
       default = "/var/lib/datum-wizard/update-request";
       description = "File holding the requested tag (one line), written by the setup page.";
+    };
+
+    pluginsFile = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/lib/datum-wizard/plugins";
+      description = "File naming the plugins to build in (one per line), written by the setup page.";
     };
 
     bitcoindUnit = lib.mkOption {

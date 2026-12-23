@@ -46,6 +46,7 @@
             self.nixosModules.fast-start
             self.nixosModules.image-info
             self.nixosModules.node-updater
+            self.nixosModules.plugins
             ./hosts/common.nix
           ]
           ++ extraModules;
@@ -79,7 +80,47 @@
         fast-start = ./modules/fast-start.nix;
         image-info = ./modules/image-info.nix;
         node-updater = ./modules/node-updater.nix;
+        plugins = ./modules/plugins.nix;
       };
+
+      # A system of this image with plugins (names from data/plugins.nix) added, as the updater
+      # builds it: `variant` is the image.json variant the box runs. With no plugins this is the
+      # same derivation as the plain image's system.
+      lib.withPlugins =
+        {
+          variant,
+          enabled ? [ ],
+          catalog ? import ./data/plugins.nix,
+        }:
+        let
+          plugins = import ./lib/plugins.nix {
+            inherit (nixpkgs) lib;
+            inherit catalog;
+          };
+          base =
+            if variant == "anywhere" then
+              self.nixosConfigurations.blake2b-vps-anywhere
+            else
+              self.nixosConfigurations.blake2b-vps-image;
+          host =
+            if enabled == [ ] then
+              base
+            else
+              base.extendModules {
+                modules = plugins.modules enabled ++ [
+                  {
+                    datum-node-image.plugins = {
+                      inherit catalog;
+                      enabled = nixpkgs.lib.unique enabled;
+                    };
+                  }
+                ];
+              };
+        in
+        if variant == "anywhere" then
+          host.config.system.build.toplevel
+        else
+          host.config.system.build.images.${variant}.passthru.config.system.build.toplevel;
 
       nixosConfigurations = {
         # disk images (system.build.images.<variant>)
@@ -132,6 +173,40 @@
             ratum-gateway
             node-wizard
             ;
+        }
+        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          # lib.withPlugins: no plugins gives the plain image's system; a plugin's module ends up in
+          # the system and in /etc/datum-node-image (offered list, enabled names)
+          plugins =
+            let
+              pkgs = nixpkgs.legacyPackages.${system};
+              catalog = {
+                dummy = {
+                  title = "Dummy";
+                  path = ./tests/dummy-plugin;
+                  entry = "plugin.nix";
+                  page = 8499;
+                };
+              };
+              plain = self.lib.withPlugins { variant = "generic"; };
+              withDummy = self.lib.withPlugins {
+                variant = "generic";
+                enabled = [ "dummy" ];
+                inherit catalog;
+              };
+              image = images.generic.passthru.config.system.build.toplevel;
+            in
+            assert plain == image;
+            pkgs.runCommand "plugins-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
+              set -eu
+              test -e ${withDummy}/etc/dummy-plugin
+              grep -q dummy-plugin.service ${withDummy}/etc/systemd/system/multi-user.target.wants/dummy-plugin.service 2>/dev/null \
+                || test -e ${withDummy}/etc/systemd/system/dummy-plugin.service
+              jq -e '.enabled == ["dummy"] and .offered.dummy.page == 8499' ${withDummy}/etc/datum-node-image/plugins.json
+              jq -e '.enabled == []' ${image}/etc/datum-node-image/plugins.json
+              ! test -e ${image}/etc/dummy-plugin
+              touch $out
+            '';
         }
       );
     };
